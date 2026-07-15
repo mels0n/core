@@ -530,6 +530,49 @@ async def test_see_state(hass: HomeAssistant, yaml_devices: str) -> None:
     assert attrs["number"] == 1
 
 
+async def test_see_gps_location_sets_in_zones(
+    hass: HomeAssistant, yaml_devices: str
+) -> None:
+    """Test that a GPS see() populates the in_zones attribute.
+
+    Regression test: a legacy device tracker did not report the in_zones state
+    attribute, which broke zone person counts once they were derived from
+    in_zones (see issue #175376).
+    """
+    await async_setup_component(
+        hass,
+        zone.DOMAIN,
+        {
+            "zone": {
+                "name": "Home",
+                "latitude": 32.880837,
+                "longitude": -117.237561,
+                "radius": 250,
+            }
+        },
+    )
+    await hass.async_block_till_done()
+
+    assert await async_setup_component(hass, device_tracker.DOMAIN, TEST_PLATFORM)
+    await hass.async_block_till_done()
+
+    # Inside the home zone: state is home and in_zones lists the home zone.
+    common.async_see(hass, dev_id="phone", gps=[32.880837, -117.237561], gps_accuracy=1)
+    await hass.async_block_till_done()
+
+    state = hass.states.get("device_tracker.phone")
+    assert state.state == STATE_HOME
+    assert state.attributes["in_zones"] == [zone.ENTITY_ID_HOME]
+
+    # Outside every zone: state is not_home and in_zones is empty.
+    common.async_see(hass, dev_id="phone", gps=[40.0, -80.0], gps_accuracy=1)
+    await hass.async_block_till_done()
+
+    state = hass.states.get("device_tracker.phone")
+    assert state.state == STATE_NOT_HOME
+    assert state.attributes["in_zones"] == []
+
+
 async def test_see_passive_zone_state(
     hass: HomeAssistant,
     mock_device_tracker_conf: list[legacy.Device],

@@ -45,7 +45,7 @@ from homeassistant.helpers.event import (
     async_track_utc_time_change,
 )
 from homeassistant.helpers.restore_state import RestoreEntity
-from homeassistant.helpers.typing import ConfigType, GPSType, StateType
+from homeassistant.helpers.typing import ConfigType, GPSType
 from homeassistant.setup import (
     SetupPhases,
     async_notify_setup_error,
@@ -817,6 +817,7 @@ class Device(RestoreEntity):
         self.source_type: SourceType | str | None = None
 
         self._attributes: dict[str, Any] = {}
+        self._in_zones: list[str] = []
 
     @property
     @override
@@ -839,10 +840,11 @@ class Device(RestoreEntity):
     @final
     @property
     @override
-    def state_attributes(self) -> dict[str, StateType]:
+    def state_attributes(self) -> dict[str, Any]:
         """Return the device state attributes."""
-        attributes: dict[str, StateType] = {
-            DeviceTrackerEntityStateAttribute.SOURCE_TYPE: self.source_type
+        attributes: dict[str, Any] = {
+            DeviceTrackerEntityStateAttribute.SOURCE_TYPE: self.source_type,
+            DeviceTrackerEntityStateAttribute.IN_ZONES: self._in_zones,
         }
 
         if self.gps is not None:
@@ -917,6 +919,7 @@ class Device(RestoreEntity):
         """Mark the device state as stale."""
         self._state = STATE_NOT_HOME
         self.gps = None
+        self._in_zones = []
         self.last_update_home = False
 
     async def async_update(self) -> None:
@@ -928,8 +931,9 @@ class Device(RestoreEntity):
             return
         if self.location_name:
             self._state = self.location_name
+            self._in_zones = []
         elif self.gps is not None and self.source_type == SourceType.GPS:
-            zone_state = zone.async_active_zone(
+            zone_state, self._in_zones = zone.async_in_zones(
                 self.hass, self.gps[0], self.gps[1], self.gps_accuracy
             )
             if zone_state is None:
@@ -942,6 +946,7 @@ class Device(RestoreEntity):
             self.mark_stale()
         else:
             self._state = STATE_HOME
+            self._in_zones = [ENTITY_ID_HOME]
             self.last_update_home = True
 
     @override
